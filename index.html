@@ -5,56 +5,106 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>私有 AI 聊天站</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .message-bubble { max-width: 85%; word-wrap: break-word; }
+        #chat-box::-webkit-scrollbar { width: 4px; }
+        #chat-box::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
 </head>
-<body class="bg-gray-100 h-screen flex flex-col">
+<body class="bg-slate-50 h-screen flex flex-col font-sans text-slate-900">
 
-    <div class="bg-white border-b p-4 flex flex-wrap gap-4 items-center shadow-sm">
-        <input type="password" id="password" placeholder="访问密码" class="border p-2 rounded w-32">
-        <select id="model-id" class="border p-2 rounded">
-            <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-            <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
-            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-        </select>
-        <button onclick="newChat()" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">新对话</button>
-        <span id="status" class="text-sm text-gray-500 ml-auto">会话ID: <span id="current-session">default</span></span>
+    <div class="bg-white border-b px-4 py-3 flex flex-wrap gap-3 items-center shadow-sm sticky top-0 z-10">
+        <div class="flex items-center gap-2">
+            <span class="text-sm font-medium text-slate-500">密码:</span>
+            <input type="password" id="password" placeholder="输入密码并保存" 
+                   class="border border-slate-200 px-3 py-1.5 rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none w-32">
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <span class="text-sm font-medium text-slate-500">模型:</span>
+            <select id="model-id" class="border border-slate-200 px-3 py-1.5 rounded-md text-sm outline-none bg-white">
+                <option value="google-ai-studio/gemini-2.0-flash">Gemini 2.0 Flash</option>
+                <option value="google-ai-studio/gemini-1.5-flash">Gemini 1.5 Flash</option>
+                <option value="google-ai-studio/gemini-1.5-pro">Gemini 1.5 Pro</option>
+                <option value="google-ai-studio/gemma-3-27b-it">Gemma 3 27B IT</option>
+            </select>
+        </div>
+
+        <button onclick="newChat()" class="bg-slate-100 text-slate-700 px-4 py-1.5 rounded-md text-sm font-medium hover:bg-slate-200 transition-colors">新对话</button>
+        <span id="status" class="text-xs text-slate-400 ml-auto hidden sm:inline">会话: <span id="current-session" class="font-mono"></span></span>
     </div>
 
-    <div id="chat-box" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
+    <div id="chat-box" class="flex-1 overflow-y-auto p-4 space-y-6 max-w-4xl mx-auto w-full">
+        <div class="text-center text-slate-400 text-sm mt-10">输入消息开始对话，密码将自动保存</div>
+    </div>
 
-    <div class="p-4 bg-white border-t">
-        <div class="max-w-4xl mx-auto flex gap-2">
-            <input type="text" id="user-input" placeholder="输入消息..." class="flex-1 border p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400">
-            <button onclick="send()" id="send-btn" class="bg-green-600 text-white px-6 py-2 rounded-lg font-bold">发送</button>
+    <div class="p-4 bg-white border-t sticky bottom-0">
+        <div class="max-w-4xl mx-auto relative flex gap-3">
+            <input type="text" id="user-input" placeholder="有什么可以帮你的？" 
+                   class="flex-1 border border-slate-300 p-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-inner">
+            <button onclick="send()" id="send-btn" 
+                    class="bg-blue-600 text-white px-6 py-2 rounded-xl font-semibold hover:bg-blue-700 disabled:bg-slate-300 transition-all shadow-md">
+                发送
+            </button>
         </div>
     </div>
 
     <script>
-        const WORKER_URL = "https://gemi.111312.xyz"; // 必须修改这里！
-        let sessionId = localStorage.getItem('chat_session_id') || 'session_' + Date.now();
+        const WORKER_URL = "https://gemi.111312.xyz/"; 
+        
+        // --- 初始化本地存储 ---
+        const passInput = document.getElementById('password');
+        const modelSelect = document.getElementById('model-id');
+        
+        // 加载保存的密码和模型
+        passInput.value = localStorage.getItem('chat_password') || '';
+        if(localStorage.getItem('chat_model')) {
+            modelSelect.value = localStorage.getItem('chat_model');
+        }
+
+        // 监听变化自动保存
+        passInput.addEventListener('input', (e) => localStorage.setItem('chat_password', e.target.value));
+        modelSelect.addEventListener('change', (e) => localStorage.setItem('chat_model', e.target.value));
+
+        let sessionId = localStorage.getItem('chat_session_id') || 'sn_' + Math.random().toString(36).substr(2, 9);
         document.getElementById('current-session').innerText = sessionId;
 
         function appendMessage(role, text) {
             const box = document.getElementById('chat-box');
             const div = document.createElement('div');
-            div.className = `p-3 rounded-lg max-w-[80%] ${role === 'user' ? 'bg-blue-100 ml-auto' : 'bg-gray-200 mr-auto'}`;
-            div.innerHTML = `<strong>${role === 'user' ? '我' : 'AI'}:</strong> <div class="mt-1">${text}</div>`;
+            div.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            const inner = document.createElement('div');
+            inner.className = `message-bubble p-4 rounded-2xl shadow-sm ${
+                role === 'user' 
+                ? 'bg-blue-600 text-white rounded-tr-none' 
+                : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none'
+            }`;
+            inner.innerHTML = text.replace(/\n/g, '<br>');
+            
+            div.appendChild(inner);
             box.appendChild(div);
             box.scrollTop = box.scrollHeight;
         }
 
-        async function send() {
+        async function send(retryCount = 0) {
             const input = document.getElementById('user-input');
             const btn = document.getElementById('send-btn');
-            const pwd = document.getElementById('password').value;
-            const model = document.getElementById('model-id').value;
+            const pwd = passInput.value;
+            const model = modelSelect.value;
             const text = input.value.trim();
 
-            if (!text || !pwd) return alert("请填写消息和访问密码");
+            if (!text) return;
+            if (!pwd) { alert("请先输入访问密码"); return; }
 
-            appendMessage('user', text);
-            input.value = '';
+            // 只有第一次发送才上屏，重试时不重复显示
+            if (retryCount === 0) {
+                appendMessage('user', text);
+                input.value = '';
+            }
+            
             btn.disabled = true;
-            btn.innerText = "请求中...";
+            btn.innerText = retryCount > 0 ? `重试中(${retryCount})...` : "响应中...";
 
             try {
                 const response = await fetch(WORKER_URL, {
@@ -69,26 +119,42 @@
                 });
 
                 const data = await response.json();
+
+                if (response.status === 429) {
+                    if (retryCount < 2) { // 遇到 429 自动重试 2 次
+                        const delay = 3000 + (retryCount * 2000); 
+                        console.log(`触发频率限制，${delay}ms 后重试...`);
+                        setTimeout(() => send(retryCount + 1), delay);
+                        return;
+                    }
+                    throw new Error("Google API 额度已耗尽，请稍后再试。");
+                }
+
                 if (data.error) throw new Error(data.error);
+                
                 appendMessage('assistant', data.content);
             } catch (err) {
-                alert("错误: " + err.message);
+                appendMessage('assistant', `<span class="text-red-500 font-bold">错误:</span> ${err.message}`);
             } finally {
-                btn.disabled = false;
-                btn.innerText = "发送";
+                if (retryCount === 0 || !btn.innerText.includes("重试")) {
+                    btn.disabled = false;
+                    btn.innerText = "发送";
+                }
             }
         }
 
         function newChat() {
-            sessionId = 'session_' + Date.now();
+            sessionId = 'sn_' + Math.random().toString(36).substr(2, 9);
             localStorage.setItem('chat_session_id', sessionId);
             document.getElementById('current-session').innerText = sessionId;
-            document.getElementById('chat-box').innerHTML = '<p class="text-center text-gray-400">新对话已开启</p>';
+            document.getElementById('chat-box').innerHTML = '<div class="text-center text-slate-400 text-sm mt-10">新对话已开启</div>';
         }
 
-        // 回车发送
         document.getElementById('user-input').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') send();
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+            }
         });
     </script>
 </body>
